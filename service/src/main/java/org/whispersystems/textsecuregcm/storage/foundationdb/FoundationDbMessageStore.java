@@ -31,7 +31,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -406,35 +405,6 @@ public class FoundationDbMessageStore {
         });
   }
 
-  CompletableFuture<Optional<FoundationDbMessageStreamEntry.Message>> deleteAndGet(final AciServiceIdentifier aci, final byte deviceId, final UUID messageGuid) {
-    return deleteAndGet(aci, deviceId, versionstampUUIDCipher.decryptVersionstamp(messageGuid, aci.uuid(), deviceId));
-  }
-
-  CompletableFuture<Optional<FoundationDbMessageStreamEntry.Message>> deleteAndGet(final AciServiceIdentifier aci, final byte deviceId, final Versionstamp versionstamp) {
-    final Timer.Sample sample = Timer.start();
-
-    final byte[] messageKey = getDeviceQueueSubspace(aci, deviceId).pack(Tuple.from(versionstamp));
-
-    return databasesByEpoch[getConfigurationEpoch(versionstamp)][getShardId(versionstamp)].runAsync(
-            transaction -> transaction.get(messageKey)
-                .thenApply(value -> {
-                  if (value == null) {
-                    return Optional.<byte[]>empty();
-                  }
-                  transaction.clear(messageKey);
-                  return Optional.of(value);
-                }), FaultTolerantDatabase.Context.DELETE_MESSAGE)
-        .whenComplete((_, _) -> sample.stop(DELETE_MESSAGE_TIMER))
-        .thenApply(maybeValue -> maybeValue.map(value -> {
-          DELETE_MESSAGE_COUNTER.increment();
-          try {
-            return new FoundationDbMessageStreamEntry.Message(versionstamp, MessageProtos.Envelope.parseFrom(value));
-          } catch (final InvalidProtocolBufferException e) {
-            throw new UncheckedIOException(e);
-          }
-        }));
-  }
-
   public void clearAll(final AciServiceIdentifier aci) {
     doForAllDatabasesWithMessages(aci, database -> database.run(transaction -> {
       transaction.clear(getAccountSubspace(aci).range());
@@ -461,28 +431,15 @@ public class FoundationDbMessageStore {
     return getMessages(aci, deviceId, Util.NOOP);
   }
 
-  FaultTolerantDatabase[] getDatabasesByEpochForAci(final AciServiceIdentifier aci) {
-    // For each configured database epoch, which database held (or holds) the messages for this ACI/device pair?
-    final FaultTolerantDatabase[] databasesForQueueByEpoch = new FaultTolerantDatabase[databasesByEpoch.length];
-
-    for (final int epoch : liveEpochs) {
-      databasesForQueueByEpoch[epoch] = getShardForAci(aci, epoch);
-    }
-
-    return databasesForQueueByEpoch;
-  }
-
   @VisibleForTesting
   FoundationDbMessageStream getMessages(final AciServiceIdentifier aci,
       final byte deviceId,
       final Runnable doAfterCleanup) {
 
-   final FaultTolerantDatabase[] databasesForQueueByEpoch = getDatabasesByEpochForAci(aci);
-
     return new FoundationDbMessageStream(this,
         aci,
         deviceId,
-        databasesForQueueByEpoch,
+        getDistinctDatabasesForAci(aci),
         new MessageGuidCodec(aci.uuid(), deviceId, versionstampUUIDCipher),
         doAfterCleanup,
         presenceRenewalExecutorService,
@@ -496,7 +453,7 @@ public class FoundationDbMessageStore {
   ///
   /// @return a future that yields `true` if the identified queue contains any messages or `false` if the queue is empty
   public CompletableFuture<Boolean> hasMessages(final AciServiceIdentifier aci, final byte deviceId) {
-    return getDistinctDatabasesForAci(aci)
+    return Flux.fromArray(getDistinctDatabasesForAci(aci))
         .flatMap(database -> Mono.fromFuture(() -> database.readAsync(transaction ->
                 transaction.getRange(getDeviceQueueSubspace(aci, deviceId).range(), 1).asList(),
             FaultTolerantDatabase.Context.GET_HAS_MESSAGES)))
@@ -514,7 +471,7 @@ public class FoundationDbMessageStore {
   /// @return a future that yields `true` if the identified queue contains an urgent message within a sample or `false`
   /// otherwise
   public CompletableFuture<Boolean> mayHaveUrgentMessages(final AciServiceIdentifier aci, final byte deviceId) {
-    return getDistinctDatabasesForAci(aci)
+    return Flux.fromArray(getDistinctDatabasesForAci(aci))
         .flatMap(database -> Mono.fromFuture(() -> database.readAsync(transaction ->
                 transaction.getRange(getDeviceQueueSubspace(aci, deviceId).range(), MAY_HAVE_URGENT_MESSAGES_QUERY_LIMIT).asList(),
             FaultTolerantDatabase.Context.GET_HAS_URGENT_MESSAGES))
@@ -540,7 +497,7 @@ public class FoundationDbMessageStore {
   public CompletableFuture<Optional<Instant>> getEarliestUndeliveredMessageTimestamp(final AciServiceIdentifier aci,
       final byte deviceId) {
 
-    return getDistinctDatabasesForAci(aci)
+    return Flux.fromArray(getDistinctDatabasesForAci(aci))
         .flatMap(database -> Mono.fromFuture(() -> database.readAsync(transaction ->
                     transaction.getRange(getDeviceQueueSubspace(aci, deviceId).range(), 1).asList(),
                 FaultTolerantDatabase.Context.GET_EARLIEST_TIMESTAMP))
@@ -684,8 +641,17 @@ public class FoundationDbMessageStore {
   @VisibleForTesting
   record QueueSizeAndRangeSplitPoints(long estimatedQueueSize, Map<FaultTolerantDatabase, List<byte[]>> splitPointsByDatabase) {}
 
-  private Flux<FaultTolerantDatabase> getDistinctDatabasesForAci(final AciServiceIdentifier aci) {
-    return Flux.fromStream(Arrays.stream(getDatabasesByEpochForAci(aci)).filter(Objects::nonNull).distinct());
+  private FaultTolerantDatabase[] getDistinctDatabasesForAci(final AciServiceIdentifier aci) {
+    // Optimization: if we only have one live epoch (true most of the time!), we can skip the overhead of working with
+    // a stream
+    if (liveEpochs.length == 1) {
+      return new FaultTolerantDatabase[] { getShardForAci(aci, liveEpochs[0]) };
+    }
+
+    return Arrays.stream(liveEpochs)
+        .mapToObj(epoch -> getShardForAci(aci, epoch))
+        .distinct()
+        .toArray(FaultTolerantDatabase[]::new);
   }
 
   /// Estimates the size of the provided queue in bytes.
@@ -696,7 +662,7 @@ public class FoundationDbMessageStore {
   Mono<Long> estimateQueueSize(final AciServiceIdentifier aci, final byte deviceId) {
     final Range deviceQueueRange = getDeviceQueueSubspace(aci, deviceId).range();
 
-    return getDistinctDatabasesForAci(aci)
+    return Flux.fromArray(getDistinctDatabasesForAci(aci))
         .flatMap(database -> Mono.fromFuture(() -> database.runAsync(transaction -> transaction.getEstimatedRangeSizeBytes(deviceQueueRange), FaultTolerantDatabase.Context.ESTIMATE_QUEUE_SIZE)))
         .reduce(0L, Long::sum);
   }
@@ -712,7 +678,8 @@ public class FoundationDbMessageStore {
       final AciServiceIdentifier aci,
       final byte deviceId,
       final long rangeSplitChunkSize) {
-    return getDistinctDatabasesForAci(aci)
+
+    return Flux.fromArray(getDistinctDatabasesForAci(aci))
         .flatMap(database -> Mono.fromFuture(() -> estimateQueueSizeAndRangeSplitsForDatabase(database, aci, deviceId, rangeSplitChunkSize))
             .map(pair -> Tuples.of(pair.first(), database, pair.second().getKeys())))
         .collect(Collectors.teeing(
@@ -740,7 +707,7 @@ public class FoundationDbMessageStore {
       final long maxQueueSizeBytes,
       final long targetQueueSizeBytes,
       final long rangeSplitChunkSizeBytes,
-      final UnaryOperator<Mono<Boolean>> deleteModifier) {
+      final Function<Mono<Boolean>, Mono<Boolean>> deleteModifier) {
     final Tag platformTag = Tag.of("platform", DevicePlatformUtil.getDevicePlatform(device)
         .map(platform -> platform.name().toLowerCase(Locale.ROOT))
         .orElse("unknown"));
@@ -794,9 +761,9 @@ public class FoundationDbMessageStore {
                       remainingBytesToDelete.addAndGet(-estimatedDeletedBytes);
                       ESTIMATED_TRIMMED_BYTES_COUNTER.increment(estimatedDeletedBytes);
                     })
-                    .flatMap(_ -> Mono.just(true));
+                    .then(Mono.just(true));
 
-                return deleteModifier.apply(deleteMono)
+                return deleteMono.transform(deleteModifier)
                     .onErrorResume(throwable -> {
                       if (!ExceptionUtils.isBreakerOpen(throwable)) {
                         LOGGER.warn("Failed to trim message queue for {}:{}", aci, device.getId(), throwable);
