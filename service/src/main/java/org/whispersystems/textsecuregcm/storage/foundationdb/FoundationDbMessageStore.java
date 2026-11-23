@@ -21,6 +21,7 @@ import io.micrometer.core.instrument.Tags;
 import io.micrometer.core.instrument.Timer;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -38,7 +39,6 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import javax.annotation.Nullable;
@@ -79,7 +79,7 @@ public class FoundationDbMessageStore {
   private final ScheduledExecutorService presenceRenewalExecutorService;
   private final Clock clock;
 
-  // Per-attempt timeout and retry limit for batch priority transacitons, e.g. expired-message trim.
+  // Per-attempt timeout and retry limit for batch priority transactions, e.g. expired-message trim.
   private final Duration batchPriorityTransactionTimeout;
   private final long batchPriorityTransactionRetryLimit;
 
@@ -397,6 +397,8 @@ public class FoundationDbMessageStore {
 
     return databasesByEpoch[getConfigurationEpoch(versionstamp)][getShardId(versionstamp)].runAsync(transaction -> {
           transaction.clear(messageKey);
+          transaction.clear(getReadsSinceLastAcknowledgedMessageKey(aci, deviceId));
+
           return CompletableFuture.completedFuture(null);
         }, FaultTolerantDatabase.Context.DELETE_MESSAGE)
         .thenRun(() -> {
@@ -795,6 +797,24 @@ public class FoundationDbMessageStore {
     }, FaultTolerantDatabase.Context.TRIM_QUEUE);
   }
 
+  /// Returns the number of times a subscriber has started reading a message queue since the last time any message in
+  /// the queue was acknowledged. In cases where a caller's messages span multiple database shards (i.e. during a
+  /// migration), this method returns the maximum count across all shards.
+  ///
+  /// @param aci the account identifier for which to retrieve a read-without-acknowledging-head count
+  /// @param deviceId the device ID for which to retrieve a read-without-acknowledging-head count
+  ///
+  /// @return the number of times a subscriber has started reading messages from the identified message queue since the
+  /// last time any message in the queue was acknowledged
+  public CompletableFuture<Long> getReadsSinceLastAcknowledgedMessage(final AciServiceIdentifier aci, final byte deviceId) {
+    return Flux.fromArray(getDistinctDatabasesForAci(aci))
+        .flatMap(database -> Mono.fromFuture(() -> database.readAsync(transaction ->
+            transaction.get(getReadsSinceLastAcknowledgedMessageKey(aci, deviceId)), FaultTolerantDatabase.Context.TEST)))
+        .map(countBytes -> ByteBuffer.wrap(countBytes).order(ByteOrder.LITTLE_ENDIAN).getLong())
+        .reduce(0L, Math::max)
+        .toFuture();
+  }
+
   @VisibleForTesting
   public static Subspace getAccountSubspace(final AciServiceIdentifier aci) {
     return getAccountSubspace(MESSAGES_SUBSPACE, aci);
@@ -807,6 +827,10 @@ public class FoundationDbMessageStore {
   @VisibleForTesting
   static byte[] getMessagesAvailableWatchKey(final AciServiceIdentifier aci) {
     return getAccountSubspace(aci).pack("l");
+  }
+
+  static byte[] getReadsSinceLastAcknowledgedMessageKey(final AciServiceIdentifier aci, final byte deviceId) {
+    return getDeviceSubspace(aci, deviceId).pack("r");
   }
 
   @VisibleForTesting
