@@ -138,7 +138,8 @@ public class AppleDeviceCheckManager {
     final DCAttestationData dcAttestationData;
     try {
       dcAttestationData = deviceCheckManager.validate(dcAttestationRequest,
-          new DCAttestationParameters(new DCServerProperty(teamId, bundleId, new DefaultChallenge(challenge))));
+          new DCAttestationParameters(new DCServerProperty(teamId, bundleId,
+              new DefaultChallenge(challenge.getBytes(StandardCharsets.UTF_8)))));
     } catch (VerificationException e) {
       logger.info("Failed to verify attestation", e);
       throw new DeviceCheckVerificationFailedException(e);
@@ -204,7 +205,7 @@ public class AppleDeviceCheckManager {
         new DCAssertionParameters(new DCServerProperty(teamId, bundleId, new DefaultChallenge(request)), appleDevice);
 
     try {
-      deviceCheckManager.validate(AppAttestAssertionConverter.parseAppleAssertion(dcAssertionRequest), dcAssertionParameters);
+      deviceCheckManager.validate(dcAssertionRequest, dcAssertionParameters);
     } catch (MaliciousCounterValueException e) {
       // We will only accept assertions that have a sign count greater than the last assertion we saw. Step 5 here:
       // https://developer.apple.com/documentation/devicecheck/validating-apps-that-connect-to-your-server#Verify-the-assertion
