@@ -103,6 +103,7 @@ import org.whispersystems.textsecuregcm.mappers.ImpossiblePhoneNumberExceptionMa
 import org.whispersystems.textsecuregcm.mappers.MfaFailureExceptionMapper;
 import org.whispersystems.textsecuregcm.mappers.NonNormalizedPhoneNumberExceptionMapper;
 import org.whispersystems.textsecuregcm.mappers.RateLimitExceededExceptionMapper;
+import org.whispersystems.textsecuregcm.purchases.ReceiptLevel;
 import org.whispersystems.textsecuregcm.spam.RegistrationFraudChecker;
 import org.whispersystems.textsecuregcm.storage.Account;
 import org.whispersystems.textsecuregcm.storage.AccountsManager;
@@ -117,7 +118,6 @@ import org.whispersystems.textsecuregcm.storage.DynamicConfigurationManager;
 import org.whispersystems.textsecuregcm.storage.ReceiptAlreadyRedeemedException;
 import org.whispersystems.textsecuregcm.storage.ReceiptCredentialTestUtil;
 import org.whispersystems.textsecuregcm.storage.TotpKey;
-import org.whispersystems.textsecuregcm.purchases.ReceiptLevel;
 import org.whispersystems.textsecuregcm.tests.util.AuthHelper;
 import org.whispersystems.textsecuregcm.tests.util.KeysHelper;
 import org.whispersystems.textsecuregcm.util.MockUtils;
@@ -513,11 +513,11 @@ class RegistrationControllerTest {
 
     final AccountAttributes fetchesMessagesAccountAttributes =
         new AccountAttributes(true, 1, 1, "test".getBytes(StandardCharsets.UTF_8), null, true,
-            DeviceCapability.CAPABILITIES_REQUIRED_FOR_NEW_DEVICES, null);
+            Collections.emptySet(), null);
 
     final AccountAttributes pushAccountAttributes =
         new AccountAttributes(false, 1, 1, "test".getBytes(StandardCharsets.UTF_8), null, true,
-            DeviceCapability.CAPABILITIES_REQUIRED_FOR_NEW_DEVICES, null);
+            Collections.emptySet(), null);
 
     return List.of(
         Arguments.argumentSet("\"Fetches messages\" is true, but an APNs token is provided",
@@ -607,7 +607,7 @@ class RegistrationControllerTest {
 
     final AccountAttributes accountAttributes =
         new AccountAttributes(true, 1, 1, "test".getBytes(StandardCharsets.UTF_8), null, true,
-            DeviceCapability.CAPABILITIES_REQUIRED_FOR_NEW_DEVICES, null);
+            Collections.emptySet(), null);
 
     return List.of(
         Arguments.argumentSet("Signed PNI EC pre-key is missing",
@@ -741,24 +741,6 @@ class RegistrationControllerTest {
   }
 
   @Test
-  void registrationMissingSpqrCapability() {
-    final Account account = mock(Account.class);
-    when(account.getPrimaryDevice()).thenReturn(mock(Device.class));
-
-    when(accountsManager.create(any(), any(), any(), any(), any(), any()))
-        .thenReturn(account);
-
-    final Invocation.Builder request = resources.getJerseyTest()
-        .target("/v1/registration")
-        .request()
-        .header(HttpHeaders.AUTHORIZATION, AuthHelper.getProvisioningAuthHeader(NUMBER, PASSWORD));
-    final RegistrationRequest requestObj = request("sessionId", new byte[0], false, 1, 2, Collections.emptySet());
-    try (final Response response = request.post(Entity.json(requestToJson(requestObj)))) {
-      assertEquals(499, response.getStatus());
-    }
-  }
-
-  @Test
   void registerAccountWithoutNumber() throws Exception {
     final ECKeyPair aciIdentityKeyPair = ECKeyPair.generate();
     final IdentityKey aciIdentityKey = new IdentityKey(aciIdentityKeyPair.getPublicKey());
@@ -767,7 +749,7 @@ class RegistrationControllerTest {
 
     final byte[] deviceName = "test".getBytes(StandardCharsets.UTF_8);
     final int registrationId = 1;
-    final Set<DeviceCapability> deviceCapabilities = DeviceCapability.CAPABILITIES_REQUIRED_FOR_NEW_DEVICES;
+    final Set<DeviceCapability> deviceCapabilities = Collections.emptySet();
 
     final AccountAttributes accountAttributes =
         new AccountAttributes(true, registrationId, null, deviceName, null, false, deviceCapabilities, null)
@@ -844,7 +826,7 @@ class RegistrationControllerTest {
 
     final byte[] deviceName = "test".getBytes(StandardCharsets.UTF_8);
     final int registrationId = 1;
-    final Set<DeviceCapability> deviceCapabilities = DeviceCapability.CAPABILITIES_REQUIRED_FOR_NEW_DEVICES;
+    final Set<DeviceCapability> deviceCapabilities = Collections.emptySet();
 
     final AccountAttributes accountAttributes =
         new AccountAttributes(true, registrationId, null, deviceName, null, false, deviceCapabilities, null)
@@ -893,7 +875,7 @@ class RegistrationControllerTest {
 
     final byte[] deviceName = "test".getBytes(StandardCharsets.UTF_8);
     final int registrationId = 1;
-    final Set<DeviceCapability> deviceCapabilities = DeviceCapability.CAPABILITIES_REQUIRED_FOR_NEW_DEVICES;
+    final Set<DeviceCapability> deviceCapabilities = Collections.emptySet();
 
     final AccountAttributes accountAttributes =
         new AccountAttributes(true, registrationId, null, deviceName, null, false, deviceCapabilities, null)
@@ -958,7 +940,7 @@ class RegistrationControllerTest {
 
     final AccountAttributes accountAttributes =
         new AccountAttributes(true, 1, null, "test".getBytes(StandardCharsets.UTF_8), null, false,
-            DeviceCapability.CAPABILITIES_REQUIRED_FOR_NEW_DEVICES, null)
+            Collections.emptySet(), null)
             .setUnidentifiedAccessKey(TestRandomUtil.nextBytes(16))
             .setRecoveryPassword(TestRandomUtil.nextBytes(32));
 
@@ -1003,7 +985,7 @@ class RegistrationControllerTest {
 
     final AccountAttributes accountAttributes =
         new AccountAttributes(true, 1, null, "test".getBytes(StandardCharsets.UTF_8), null, false,
-            DeviceCapability.CAPABILITIES_REQUIRED_FOR_NEW_DEVICES, null)
+            Collections.emptySet(), null)
             .setUnidentifiedAccessKey(TestRandomUtil.nextBytes(16))
             .setRecoveryPassword(TestRandomUtil.nextBytes(32));
 
@@ -1045,7 +1027,7 @@ class RegistrationControllerTest {
 
     final AccountAttributes accountAttributes =
         new AccountAttributes(true, 1, null, "test".getBytes(StandardCharsets.UTF_8), null, false,
-            DeviceCapability.CAPABILITIES_REQUIRED_FOR_NEW_DEVICES,
+            Collections.emptySet(),
             recoveryPasswordLength == null ? null : new byte[recoveryPasswordLength])
             .setUnidentifiedAccessKey(TestRandomUtil.nextBytes(16));
 
@@ -1089,7 +1071,7 @@ class RegistrationControllerTest {
 
     final byte[] deviceName = "test".getBytes(StandardCharsets.UTF_8);
     final int registrationId = 1;
-    final Set<DeviceCapability> deviceCapabilities = DeviceCapability.CAPABILITIES_REQUIRED_FOR_NEW_DEVICES;
+    final Set<DeviceCapability> deviceCapabilities = Collections.emptySet();
 
     final AccountAttributes accountAttributes =
         new AccountAttributes(true, registrationId, null, deviceName, null, false, deviceCapabilities, null)
@@ -1132,7 +1114,7 @@ class RegistrationControllerTest {
 
     final AccountAttributes accountAttributes =
         new AccountAttributes(true, 1, null, "test".getBytes(StandardCharsets.UTF_8), null, false,
-            DeviceCapability.CAPABILITIES_REQUIRED_FOR_NEW_DEVICES, null)
+            Collections.emptySet(), null)
             .setUnidentifiedAccessKey(TestRandomUtil.nextBytes(16))
             .setRecoveryPassword(TestRandomUtil.nextBytes(32));
 
@@ -1178,7 +1160,7 @@ class RegistrationControllerTest {
 
     final byte[] deviceName = "test".getBytes(StandardCharsets.UTF_8);
     final int registrationId = 1;
-    final Set<DeviceCapability> deviceCapabilities = DeviceCapability.CAPABILITIES_REQUIRED_FOR_NEW_DEVICES;
+    final Set<DeviceCapability> deviceCapabilities = Collections.emptySet();
 
     final AccountAttributes accountAttributes =
         new AccountAttributes(true, registrationId, null, deviceName, null, false, deviceCapabilities, null)
@@ -1239,7 +1221,7 @@ class RegistrationControllerTest {
 
     final byte[] newRecoveryPassword = TestRandomUtil.nextBytes(32);
 
-    final Set<DeviceCapability> deviceCapabilities = DeviceCapability.CAPABILITIES_REQUIRED_FOR_NEW_DEVICES;
+    final Set<DeviceCapability> deviceCapabilities = Collections.emptySet();
 
     final AccountAttributes accountAttributes =
         new AccountAttributes(true, registrationId, pniRegistrationId, deviceName, null, false, deviceCapabilities, newRecoveryPassword)
@@ -1367,7 +1349,7 @@ class RegistrationControllerTest {
 
     final byte[] newRecoveryPassword = TestRandomUtil.nextBytes(32);
 
-    final Set<DeviceCapability> deviceCapabilities = DeviceCapability.CAPABILITIES_REQUIRED_FOR_NEW_DEVICES;
+    final Set<DeviceCapability> deviceCapabilities = Collections.emptySet();
 
     final AccountAttributes accountAttributes =
         new AccountAttributes(true, registrationId, pniRegistrationId, deviceName, null, false, deviceCapabilities, newRecoveryPassword)
@@ -1608,7 +1590,7 @@ class RegistrationControllerTest {
     final int registrationId = 1;
     final int pniRegistrationId = 2;
 
-    final Set<DeviceCapability> deviceCapabilities = DeviceCapability.CAPABILITIES_REQUIRED_FOR_NEW_DEVICES;
+    final Set<DeviceCapability> deviceCapabilities = Collections.emptySet();
 
     final AccountAttributes fetchesMessagesAccountAttributes =
         new AccountAttributes(true, registrationId, pniRegistrationId, deviceName, null, true, deviceCapabilities, null)
@@ -1765,7 +1747,7 @@ class RegistrationControllerTest {
       final boolean skipDeviceTransfer,
       final int registrationId,
       final Integer pniRegistrationId) {
-      return requestToJson(request(sessionId, recoveryPassword, skipDeviceTransfer, registrationId, pniRegistrationId, DeviceCapability.CAPABILITIES_REQUIRED_FOR_NEW_DEVICES));
+      return requestToJson(request(sessionId, recoveryPassword, skipDeviceTransfer, registrationId, pniRegistrationId, Collections.emptySet()));
   }
 
   /**
@@ -1853,7 +1835,7 @@ class RegistrationControllerTest {
       final RegistrationRequest request = request(
           isRecovery ? "" : "sessionId",
           isRecovery ? Mfa.EXISTING_RECOVERY_PASSWORD : new byte[0],
-          true, 1, 2, DeviceCapability.CAPABILITIES_REQUIRED_FOR_NEW_DEVICES);
+          true, 1, 2, Collections.emptySet());
 
       final AccountAttributes accountAttributes = request.accountAttributes();
 
