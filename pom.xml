@@ -45,12 +45,13 @@
   </modules>
 
   <properties>
-    <aws.sdk2.version>2.59.11</aws.sdk2.version>
+    <aws.sdk2.version>2.59.16</aws.sdk2.version>
     <braintree.version>3.56.0</braintree.version>
     <!-- Weird stuff happens with parameter annotation counts under Java 27 with versions of Byte Buddy older than
     1.18.9, so we need to pull in a newer version than we'd get via Dropwizard -> Mockito -> Byte Buddy. We can drop
     this when Dropwizard updates and pulls in a newer version of Byte Buddy. -->
     <byte-buddy.version>1.18.17-jdk5</byte-buddy.version>
+    <bouncycastle.version>1.87</bouncycastle.version>
     <commons-csv.version>1.14.1</commons-csv.version>
     <commons-io.version>2.22.0</commons-io.version>
     <dropwizard.version>5.0.2</dropwizard.version>
@@ -66,28 +67,30 @@
     <httpclient.version>4.5.14</httpclient.version>
     <jackson.version>2.23.0</jackson.version>
     <java-otp.version>1.0.0</java-otp.version>
-    <jetty.version>12.1.9</jetty.version>
+    <jetty.version>12.1.16</jetty.version>
     <junit.version>6.1.3</junit.version>
     <junit-pioneer.version>2.3.0</junit-pioneer.version>
     <jsr305.version>3.0.2</jsr305.version>
-    <kotlin.version>2.4.21</kotlin.version>
+    <kotlin.version>2.5.0</kotlin.version>
     <!-- dropwizard references a constant removed in 1.6. See also: dependabot.yml -->
     <logback.version>1.5.38</logback.version>
     <!-- logback-access-common 2.0.14+ requires logback 1.6; 2.0.13 is built against logback 1.5.38. See also: dependabot.yml -->
     <logback-access-common.version>2.0.13</logback-access-common.version>
     <lettuce.version>7.9.0.RELEASE</lettuce.version>
-    <libphonenumber.version>9.0.44</libphonenumber.version>
+    <libphonenumber.version>9.0.45</libphonenumber.version>
     <log4j-bom.version>2.26.1</log4j-bom.version>
     <luajava.version>4.1.0</luajava.version>
     <micrometer.version>1.18.0</micrometer.version>
     <netty.version>4.2.21.Final</netty.version>
+    <!-- temporarily override netty-bom with a version that supports ML-DSA -->
+    <netty-tcnative.version>2.0.87.Final</netty-tcnative.version>
     <!-- Instrumentation releases target upstream opentelemetry versions and include that BOM by reference -->
     <opentelemetry-instrumentation.version>2.34.0</opentelemetry-instrumentation.version>
     <!-- must be greater than or equal to the value from Google libraries-bom, see https://protobuf.dev/support/cross-version-runtime-guarantee/ -->
     <!-- the latest 4.x should be fine https://central.sonatype.com/artifact/com.google.protobuf/protobuf-java/versions -->
     <protobuf.version>4.36.2</protobuf.version>
     <pushy.version>0.15.6</pushy.version>
-    <reactor-bom.version>2025.0.8</reactor-bom.version> <!-- 3.8.4, see https://github.com/reactor/reactor#bom-versioning-scheme -->
+    <reactor-bom.version>2026.0.0</reactor-bom.version> <!-- 3.8.4, see https://github.com/reactor/reactor#bom-versioning-scheme -->
     <resilience4j.version>2.4.0</resilience4j.version>
     <semver4j.version>3.1.0</semver4j.version>
     <simple-grpc.version>0.3.0</simple-grpc.version>
@@ -95,7 +98,7 @@
     <stripe.version>34.2.0</stripe.version>
     <swagger.version>2.2.56</swagger.version>
     <testcontainers.version>2.0.5</testcontainers.version>
-    <webauthn4j.version>0.32.0.RELEASE</webauthn4j.version>
+    <webauthn4j.version>0.32.1.RELEASE</webauthn4j.version>
 
     <!-- Images to use in tests via testcontainers. See also: prepull-testcontainers-images <profile>  -->
     <dynamodb.image>amazon/dynamodb-local:3.3.1@sha256:ff89bd48ff32cd8d9be5fee8873b65b8854dc408f1afe881be6eb00247bc0dab</dynamodb.image>
@@ -139,12 +142,62 @@
         <type>pom</type>
         <scope>import</scope>
       </dependency>
+      <!-- bctls isn't managed by dropwizard-dependencies, so this keeps versions aligned -->
+      <dependency>
+        <groupId>org.bouncycastle</groupId>
+        <artifactId>bc-jdk18on-bom</artifactId>
+        <version>${bouncycastle.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
       <dependency>
         <groupId>io.netty</groupId>
         <artifactId>netty-bom</artifactId>
         <version>${netty.version}</version>
         <type>pom</type>
         <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>io.netty</groupId>
+        <artifactId>netty-tcnative-boringssl-static</artifactId>
+        <version>${netty-tcnative.version}</version>
+      </dependency>
+      <!-- netty-bom manages the native libraries at netty's tcnative.version; keep them on the uber-jar's version -->
+      <dependency>
+        <groupId>io.netty</groupId>
+        <artifactId>netty-tcnative-boringssl-static</artifactId>
+        <version>${netty-tcnative.version}</version>
+        <classifier>linux-x86_64</classifier>
+      </dependency>
+      <dependency>
+        <groupId>io.netty</groupId>
+        <artifactId>netty-tcnative-boringssl-static</artifactId>
+        <version>${netty-tcnative.version}</version>
+        <classifier>linux-aarch_64</classifier>
+      </dependency>
+      <dependency>
+        <groupId>io.netty</groupId>
+        <artifactId>netty-tcnative-boringssl-static</artifactId>
+        <version>${netty-tcnative.version}</version>
+        <classifier>osx-x86_64</classifier>
+      </dependency>
+      <dependency>
+        <groupId>io.netty</groupId>
+        <artifactId>netty-tcnative-boringssl-static</artifactId>
+        <version>${netty-tcnative.version}</version>
+        <classifier>osx-aarch_64</classifier>
+      </dependency>
+      <dependency>
+        <groupId>io.netty</groupId>
+        <artifactId>netty-tcnative-boringssl-static</artifactId>
+        <version>${netty-tcnative.version}</version>
+        <classifier>windows-x86_64</classifier>
+      </dependency>
+      <dependency>
+        <!-- netty-bom manages the classes at netty's tcnative.version, which must match the native library's version -->
+        <groupId>io.netty</groupId>
+        <artifactId>netty-tcnative-classes</artifactId>
+        <version>${netty-tcnative.version}</version>
       </dependency>
       <dependency>
         <groupId>com.google.protobuf</groupId>
@@ -323,7 +376,7 @@
       <dependency>
         <groupId>org.signal</groupId>
         <artifactId>libsignal-server</artifactId>
-        <version>0.108.7</version>
+        <version>0.109.0</version>
       </dependency>
       <dependency>
         <groupId>org.signal</groupId>
@@ -397,11 +450,6 @@
         <groupId>org.apache.httpcomponents.core5</groupId>
         <artifactId>httpcore5</artifactId>
         <version>5.4.3</version>
-      </dependency>
-      <dependency>
-        <groupId>org.bouncycastle</groupId>
-        <artifactId>bcprov-jdk18on</artifactId>
-        <version>1.86</version>
       </dependency>
       <dependency>
         <groupId>org.javassist</groupId>
@@ -543,7 +591,7 @@
         <plugin>
           <groupId>com.google.cloud.tools</groupId>
           <artifactId>jib-maven-plugin</artifactId>
-          <version>3.5.2</version>
+          <version>3.5.3</version>
         </plugin>
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
@@ -573,7 +621,7 @@
         <plugin>
           <groupId>org.codehaus.mojo</groupId>
           <artifactId>exec-maven-plugin</artifactId>
-          <version>3.7.0</version>
+          <version>3.8.0</version>
         </plugin>
         <plugin>
           <groupId>org.codehaus.mojo</groupId>
